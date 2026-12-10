@@ -174,7 +174,7 @@ GenieZone（MTK 的 hypervisor）只认 **FF-A 1.0**。上游 7.2 驱动声明 1
 - 补丁：DTS、FF-A 驱动、TEEI 驱动、Goodix 驱动
 - Agent：角色分工、协作规范、7 个可复用的提示词模板
 
-仓库地址：`https://github.com/<待填>/tb375fc-deepin25-port`（Gitee 同步待补）
+仓库地址：`https://github.com/Hewuliu/tb375fc-deepin25-port`（Gitee 同步待补）
 
 原厂闭源二进制（指纹 HAL、`teei_daemon`、TA、vendor 库）因为版权原因不在仓库里，`NOTICE.md` 说明了怎么从你自己的设备上提取。
 
