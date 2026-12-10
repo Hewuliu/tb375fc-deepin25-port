@@ -2,7 +2,7 @@
 
 **TL;DR**：联想小新 Pad Pro 12.7（2025，TB375FC，天玑 8300）现在跑 deepin 25，安卓 14 留在另一个分区，双系统可切换。GPU 桌面、触摸、手写笔、Wi-Fi/蓝牙/声音、充电/关机充电/睡眠、VP9 硬解、前摄、EAS 调度都已可用；最费劲的是**原厂 Goodix 指纹**——这台机器的指纹依赖 MicroTrust TEE + 联发科 Gatekeeper，最后把录入、识别、锁屏指纹解锁全跑通了。
 
-> 声明：纯个人折腾。解锁 bootloader、改 GPT、刷 boot 都有风险，数据无价，动手前先备份。文中涉及的闭源二进制（指纹 HAL、TEE 守护进程、TA）只在自己的设备上运行，不提供下载、不再分发。
+> 声明：纯个人折腾。解锁 bootloader、改 GPT、刷 boot 都有风险，数据无价，动手前先备份。文中涉及的闭源二进制（指纹 HAL、TEE 守护进程、TA）属于原厂版权，不随项目分发；**我们自己写的代码、补丁、文档和 Agent 提示词全部开源**，仓库见文末。
 
 ![deepin 25 桌面](图片/桌面-应用商店.png)
 
@@ -161,7 +161,20 @@ GenieZone（MTK 的 hypervisor）只认 **FF-A 1.0**。上游 7.2 驱动声明 1
 - 显示 IOMMU（CMA 的根本解决办法）
 - 登录界面的指纹实测、免回车触发、指纹图标状态
 
-## 十、致谢
+## 十、开源
+
+这个项目的**自研部分**都开源了（MIT，内核/设备树补丁 GPL-2.0）：
+
+- 文档：项目故事、技术笔记、从零复现、AI 工作流
+- 代码：`propshim`、`gkbridge`、`fpbridge`、PAM 模块、开机服务脚本
+- 补丁：DTS、FF-A 驱动、TEEI 驱动、Goodix 驱动
+- Agent：角色分工、协作规范、7 个可复用的提示词模板
+
+仓库地址：`https://github.com/<待填>/tb375fc-deepin25-port`（Gitee 同步待补）
+
+原厂闭源二进制（指纹 HAL、`teei_daemon`、TA、vendor 库）因为版权原因不在仓库里，`NOTICE.md` 说明了怎么从你自己的设备上提取。
+
+## 十一、致谢
 
 - buntos-TB375FC 的作者 blackmallangcow：没有这个项目，这台平板不可能跑 Linux。
 - deepin 社区：25 的桌面和生态体验很好。
