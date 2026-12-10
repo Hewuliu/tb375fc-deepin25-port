@@ -4,7 +4,7 @@
 
 > 声明：纯个人折腾。解锁 bootloader、改 GPT、刷 boot 都有风险，数据无价，动手前先备份。文中涉及的闭源二进制（指纹 HAL、TEE 守护进程、TA）属于原厂版权，不随项目分发；**我们自己写的代码、补丁、文档和 Agent 提示词全部开源**，仓库见文末。
 
-![deepin 25 桌面](图片/桌面-应用商店.png)
+![deepin 25 桌面](images/desktop-appstore.png)
 
 ## 一、设备与目标
 
@@ -18,7 +18,7 @@
 | 原系统 | ZUI 16.0.20.091（Android 14），A 槽 |
 | 现在 | deepin 25 在 B 槽，内核 7.2.12 |
 
-![系统信息](图片/关于本机.png)
+![系统信息](images/about.png)
 
 目标很简单：安卓原样留着，B 槽装 deepin，当一台能写代码、能记笔记、能看视频的 Linux 平板。
 
@@ -49,7 +49,7 @@
 - **前摄**：libcamera 出图，经 v4l2loopback 变成普通摄像头设备给 deepin-camera 用。
 - **固件坑**：镜像里 `/usr/lib/firmware/lenovo/tb375fc/` 的 18 个文件内容是 "Permission denied" 文字，全是假的；从 vendor 分区解出真文件替换。
 
-![deepin 应用更新](图片/桌面-应用更新.png)
+![deepin 应用更新](images/desktop-updates.png)
 
 ## 五、指纹：从 0 到 1（重点）
 
@@ -136,7 +136,7 @@ GenieZone（MTK 的 hypervisor）只认 **FF-A 1.0**。上游 7.2 驱动声明 1
 | H.264 / HEVC / AV1 硬解 | ❌ |
 | 显示 IOMMU | ❌（CMA 问题的根本解） |
 
-![系统监视器](图片/系统监视器.png)
+![系统监视器](images/system-monitor.png)
 
 ## 七、工具链与 AI 协作
 

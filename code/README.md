@@ -11,7 +11,13 @@
 | `fpbridge.c` | 指纹 HAL 桥：info / auth / enroll（enroll 时从 Gatekeeper 取 HAT） | `build_fpb.sh` |
 | `crt.S` | 手写入口，调用 bionic `__libc_init` | 被上面两个链接 |
 
-构建需要 bionic 的库目录（从原厂 `vendor_boot` ramdisk 提取的 `system/lib64`），脚本里默认 `/tmp/vrd/system/lib64`，按你的路径改。
+构建需要 bionic 的库目录（从原厂 `vendor_boot` ramdisk 提取的 `system/lib64`）。构建脚本支持环境变量：
+
+```bash
+SRC=/path/to/code      # 源码目录（默认脚本所在目录）
+BIONIC=/tmp/vrd/system/lib64   # bionic lib64
+OUT=/tmp/fpbridge      # 输出文件
+```
 
 ```bash
 # propshim（shared，不链接 libc）
