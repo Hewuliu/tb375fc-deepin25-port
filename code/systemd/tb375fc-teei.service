@@ -1,0 +1,15 @@
+[Unit]
+Description=TB375FC MicroTrust TEE daemon
+After=tb375fc-fp-setup.service
+Requires=tb375fc-fp-setup.service
+Before=lightdm.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/tb375fc-teei-run
+Restart=no
+StandardOutput=file:/run/teei.out
+StandardError=file:/run/teei.out
+
+[Install]
+WantedBy=multi-user.target

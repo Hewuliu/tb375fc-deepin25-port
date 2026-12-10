@@ -1,0 +1,479 @@
+From a1a3ea5b1b5ec40b6406afc685d5debed87f38fe Mon Sep 17 00:00:00 2001
+From: isee-port <port@localhost>
+Date: Wed, 9 Dec 2026 11:39:02 +0800
+Subject: [PATCH 1/2] 7.2 api port
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BDiXhaiUBRiKxFMcTiLaoS
+---
+ Makefile                     | 168 ++++++++++++-----------------------
+ tee/capi_proxy.c             |  10 +--
+ tee/tee_client_api.c         |   9 +-
+ tee/tee_core.c               |   2 +-
+ teei_fp/fp_func.c            |   2 +-
+ tz_driver/teei_client_main.c |  23 +++--
+ tz_vfs/vfsFun.c              |  13 ++-
+ ut_keymaster/ut_keymaster.c  |   2 +-
+ 8 files changed, 98 insertions(+), 131 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index c6f45b9..397d8e7 100644
+--- a/Makefile
++++ b/Makefile
+@@ -9,117 +9,67 @@
+ # but WITHOUT ANY WARRANTY; without even the implied warranty of
+ # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ # GNU General Public License for more details.
++#
++# TB375FC out-of-tree port (kernel 7.2.12): isee-ffa.ko only.
++# Derived from the vendor 510 Makefile "isee-ffa-y" list. The non-ffa
++# isee.ko target, tests/ and ut_tester/ are not built.
+ 
+-subdir-ccflags-y  += -I$(srctree)/$(src)/common/include
+-#ccflags-y  += -I$(src)/common/include
+-subdir-ccflags-y  += \
+-	-I$(srctree)/$(src)/tz_dcih \
+-	-I$(srctree)/$(src)/public \
+-	-I$(srctree)/$(src)/tz_driver/include
+-
+-ifneq ($(filter y m, $(CONFIG_MTPROF)),)
+-subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/mtprof/
+-endif
+-
+-$(info "=----------------1---------------------------")
+-subdir-ccflags-$(CONFIG_MICROTRUST_DEBUG) += -DDEBUG
+-#add teei with ffa module
+-obj-m += isee-ffa.o
+-isee-ffa-y :=          tee/tee_core.o \
+-                       tee/capi_proxy.o \
+-                       tee/tee_client_api.o \
+-                       tee/tee_shm.o \
+-                       tee/tee_shm_pool.o \
+-                       tee/soter/core.o \
+-                       tee/soter/call.o \
+-                       tee/soter/soter_ffa_abi.o \
+-                       ut_keymaster/ut_keymaster.o \
+-                       tz_driver/teei_fp.o \
+-                       tz_driver/teei_client_transfer_data.o \
+-                       tz_driver/teei_smc_call.o \
+-                       tz_driver/sysfs.o \
+-                       tz_driver/teei_cancel_cmd.o \
+-                       tz_driver/fdrv.o \
+-                       tz_driver/notify_queue.o \
+-                       tz_driver/switch_queue.o \
+-                       tz_driver/teei_keymaster.o \
+-                       tz_driver/teei_task_link.o \
+-                       tz_driver/tz_log.o \
+-                       tz_driver/irq_register.o \
+-                       tz_driver/teei_client_main.o \
+-                       tz_driver/backward_driver.o \
+-                       tz_vfs/fp_vendor.o \
+-                       tz_vfs/vfsFun.o \
+-                       tz_dcih/tz_dcih_test.o \
+-                       tz_dcih/tz_dcih.o
+-
+-isee-ffa-y +=              teei_fp/fp_func.o
+-
+-ifneq ($(filter y m, $(CONFIG_MICROTRUST_TEST_DRIVERS)),)
+-isee-ffa-y +=          tests/main.o \
+-                       tests/xtest_isee_1000.o \
+-                       tests/xtest_isee_3000.o \
+-                       tests/xtest_main.o
+-
+-subdir-ccflags-y  += -DTEEI_TEST_DRIVERS
+-endif
+-
+-ifneq ($(filter y m, $(CONFIG_MICROTRUST_UNITTEST_SUPPORT)),)
+-isee-ffa-y +=              ut_tester/ut_tester.o
+-subdir-ccflags-y  += -DTEEI_UNITTEST_SUPPORT
+-endif
+-
+-#add teei kernel driver without ffa
+-obj-m += isee.o
+-isee-y :=              tee/tee_core.o \
+-                       tee/capi_proxy.o \
+-                       tee/tee_client_api.o \
+-                       tee/tee_shm.o \
+-                       tee/tee_shm_pool.o \
+-                       tee/soter/core.o \
+-                       tee/soter/call.o \
+-                       tee/soter/teei_ffa_dummy.o \
+-                       ut_keymaster/ut_keymaster.o \
+-                       tz_driver/teei_fp.o \
+-                       tz_driver/teei_client_transfer_data.o \
+-                       tz_driver/teei_smc_call.o \
+-                       tz_driver/sysfs.o \
+-                       tz_driver/teei_cancel_cmd.o \
+-                       tz_driver/fdrv.o \
+-                       tz_driver/notify_queue.o \
+-                       tz_driver/switch_queue.o \
+-                       tz_driver/teei_keymaster.o \
+-                       tz_driver/teei_task_link.o \
+-                       tz_driver/tz_log.o \
+-                       tz_driver/irq_register.o \
+-                       tz_driver/teei_client_main.o \
+-                       tz_driver/backward_driver.o \
+-                       tz_vfs/fp_vendor.o \
+-                       tz_vfs/vfsFun.o \
+-                       tz_dcih/tz_dcih_test.o \
+-                       tz_dcih/tz_dcih.o
+-
+-isee-y +=              teei_fp/fp_func.o
++# ---- Kconfig-derived defines the sources test with #if IS_ENABLED() ----
++# Only the symbols that are referenced by the built sources and that the
++# TB375FC build enables:
++#   CONFIG_MICROTRUST_FP_DRIVER  (tz_driver/teei_client_main.c)
++#   CONFIG_MICROTRUST_TZ_LOG     (tz_driver/tz_log.c, Kconfig default y)
++# Left UNDEFINED on purpose (Kconfig default n, or MTK-only):
++#   CONFIG_MICROTRUST_DYNAMIC_CORE, CONFIG_MICROTRUST_DEBUG,
++#   CONFIG_MICROTRUST_TEST_DRIVERS, CONFIG_MICROTRUST_UNITTEST_SUPPORT,
++#   CONFIG_MICROTRUST_TZ_DRIVER_MTK_BOOTPROF, CONFIG_MICROTRUST_TZ_DRIVER_MTK_TRACING,
++#   CONFIG_MICROTRUST_TZDRIVER_DYNAMICAL_DEBUG, CONFIG_MTPROF, CONFIG_MTK_ENG_BUILD
++ccflags-y += -DCONFIG_MICROTRUST_FP_DRIVER=1
++ccflags-y += -DCONFIG_MICROTRUST_TZ_LOG=1
+ 
+-ifneq ($(filter y m, $(CONFIG_MICROTRUST_TEST_DRIVERS)),)
+-isee-y +=              tests/main.o \
+-                       tests/xtest_isee_1000.o \
+-                       tests/xtest_isee_3000.o \
+-                       tests/xtest_main.o
++# Vendor per-directory flags (tz_driver, tz_vfs, teei_fp, tz_dcih, ut_keymaster)
++ccflags-y += -DDEBUG_DO -DUT_DMA_ZONE -fno-pic -Wno-error
+ 
+-subdir-ccflags-y  += -DTEEI_TEST_DRIVERS
+-endif
++# FF-A bus is our own out-of-tree module (ffa-probe). The kernel has
++# CONFIG_ARM_FFA_TRANSPORT unset, so make <linux/arm_ffa.h> expose the
++# real ffa_driver_register() prototypes (module case).
++ccflags-y += -DCONFIG_ARM_FFA_TRANSPORT_MODULE=1
+ 
+-ifneq ($(filter y m, $(CONFIG_MICROTRUST_UNITTEST_SUPPORT)),)
+-isee-y +=              ut_tester/ut_tester.o
+-subdir-ccflags-y  += -DTEEI_UNITTEST_SUPPORT
+-endif
++# ---- include paths (vendor: common/include, tz_dcih, public, tz_driver/include) ----
++ccflags-y += -I$(src)/common/include
++ccflags-y += -I$(src)/public
++ccflags-y += -I$(src)/tz_dcih
++ccflags-y += -I$(src)/tz_driver -I$(src)/tz_driver/include
++ccflags-y += -I$(src)/tee -I$(src)/tee/soter
++ccflags-y += -I$(src)/tz_vfs -I$(src)/teei_fp
++ccflags-y += -I$(src)/ut_keymaster
+ 
+-$(info "=----------------2---------------------------")
+-#obj-$(CONFIG_MICROTRUST_TZ_DRIVER) += tz_driver/
+-#obj-$(CONFIG_MICROTRUST_VFS_DRIVER) += tz_vfs/
+-#obj-$(CONFIG_MICROTRUST_FP_DRIVER) += teei_fp/
+-#obj-$(CONFIG_MICROTRUST_KEYMASTER_DRIVER) += ut_keymaster/
+-#obj-y += tz_dcih/
+-#obj-$(CONFIG_MICROTRUST_TEST_DRIVERS) += tests/
+-#obj-$(CONFIG_MICROTRUST_UNITTEST_SUPPORT) += ut_tester/
++obj-m += isee-ffa.o
++isee-ffa-y := tee/tee_core.o \
++              tee/capi_proxy.o \
++              tee/tee_client_api.o \
++              tee/tee_shm.o \
++              tee/tee_shm_pool.o \
++              tee/soter/core.o \
++              tee/soter/call.o \
++              tee/soter/soter_ffa_abi.o \
++              ut_keymaster/ut_keymaster.o \
++              tz_driver/teei_fp.o \
++              tz_driver/teei_client_transfer_data.o \
++              tz_driver/teei_smc_call.o \
++              tz_driver/sysfs.o \
++              tz_driver/teei_cancel_cmd.o \
++              tz_driver/fdrv.o \
++              tz_driver/notify_queue.o \
++              tz_driver/switch_queue.o \
++              tz_driver/teei_keymaster.o \
++              tz_driver/teei_task_link.o \
++              tz_driver/tz_log.o \
++              tz_driver/irq_register.o \
++              tz_driver/teei_client_main.o \
++              tz_driver/backward_driver.o \
++              tz_vfs/fp_vendor.o \
++              tz_vfs/vfsFun.o \
++              tz_dcih/tz_dcih_test.o \
++              tz_dcih/tz_dcih.o \
++              teei_fp/fp_func.o
+diff --git a/tee/capi_proxy.c b/tee/capi_proxy.c
+index baf067d..f2af089 100644
+--- a/tee/capi_proxy.c
++++ b/tee/capi_proxy.c
+@@ -30,24 +30,24 @@ struct ida capi_shm_ida;
+ 
+ static int alloc_capi_session(void)
+ {
+-	return ida_simple_get(&capi_session_ida, 0,
+-			MAX_CAPI_SESSIONS, GFP_KERNEL);
++	return ida_alloc_range(&capi_session_ida, 0,
++			MAX_CAPI_SESSIONS - 1, GFP_KERNEL);
+ }
+ 
+ static void free_capi_session(int id)
+ {
+-	ida_simple_remove(&capi_session_ida, id);
++	ida_free(&capi_session_ida, id);
+ 	memset(&capi_session[id], 0, sizeof(struct TEEC_Session));
+ }
+ 
+ static int alloc_capi_shm(void)
+ {
+-	return ida_simple_get(&capi_shm_ida, 0, MAX_CAPI_SHMS, GFP_KERNEL);
++	return ida_alloc_range(&capi_shm_ida, 0, MAX_CAPI_SHMS - 1, GFP_KERNEL);
+ }
+ 
+ static void free_capi_shm(int id)
+ {
+-	ida_simple_remove(&capi_shm_ida, id);
++	ida_free(&capi_shm_ida, id);
+ 	memset(&capi_shm[id], 0, sizeof(struct TEEC_SharedMemory));
+ }
+ 
+diff --git a/tee/tee_client_api.c b/tee/tee_client_api.c
+index afa9867..5e1823e 100644
+--- a/tee/tee_client_api.c
++++ b/tee/tee_client_api.c
+@@ -15,6 +15,7 @@
+ #include <tee_client_api.h>
+ #include <linux/mutex.h>
+ #include <linux/slab.h>
++#include <linux/string.h>
+ #include <linux/vmalloc.h>
+ 
+ #include <linux/uaccess.h>
+@@ -80,12 +81,12 @@ static struct file *teec_open_dev(const char *devname, const char *capabilities)
+ 
+ 	if (capabilities && (strcmp(capabilities, "tta") == 0)) {
+ 		IMSG_DEBUG("client request serviced by GPTEE\n");
+-		strncpy((char *)arg.hostname, capabilities,
+-				TEE_MAX_HOSTNAME_SIZE-1);
++		strscpy((char *)arg.hostname, capabilities,
++				TEE_MAX_HOSTNAME_SIZE);
+ 	} else {
+ 		IMSG_DEBUG("client request serviced by BTA Loader\n");
+-		strncpy((char *)arg.hostname, DEFAULT_CAPABILITY,
+-				TEE_MAX_HOSTNAME_SIZE-1);
++		strscpy((char *)arg.hostname, DEFAULT_CAPABILITY,
++				TEE_MAX_HOSTNAME_SIZE);
+ 	}
+ 
+ 	err = ioctl(file, TEE_IOC_SET_HOSTNAME, &arg);
+diff --git a/tee/tee_core.c b/tee/tee_core.c
+index 56a5bf1..5608376 100644
+--- a/tee/tee_core.c
++++ b/tee/tee_core.c
+@@ -1430,7 +1430,7 @@ int teei_tee_init(void)
+ {
+ 	int rc;
+ 
+-	tee_class = class_create(THIS_MODULE, "isee_tee");
++	tee_class = class_create("isee_tee");
+ 	if (IS_ERR(tee_class)) {
+ 		IMSG_ERROR("couldn't create class\n");
+ 		return PTR_ERR(tee_class);
+diff --git a/teei_fp/fp_func.c b/teei_fp/fp_func.c
+index 7a471a9..99698d6 100644
+--- a/teei_fp/fp_func.c
++++ b/teei_fp/fp_func.c
+@@ -227,7 +227,7 @@ int teei_fp_init(void)
+ 		return result;
+ 
+ 	driver_class = NULL;
+-	driver_class = class_create(THIS_MODULE, DEV_NAME);
++	driver_class = class_create(DEV_NAME);
+ 	if (IS_ERR(driver_class)) {
+ 		result = -ENOMEM;
+ 		IMSG_ERROR("class_create failed %d.\n", result);
+diff --git a/tz_driver/teei_client_main.c b/tz_driver/teei_client_main.c
+index cb7a0bd..dd44a21 100644
+--- a/tz_driver/teei_client_main.c
++++ b/tz_driver/teei_client_main.c
+@@ -26,7 +26,7 @@
+ #define ISEE_FP_SINGLE_CHANNEL 1
+ 
+ #ifdef TEEI_FIND_PREFER_CORE_AUTO
+-#include <kernel/sched/sched.h>
++/* TB375FC: removed <kernel/sched/sched.h>, no internals used */
+ #endif
+ 
+ #include <uapi/linux/sched/types.h>
+@@ -1037,7 +1037,7 @@ static int teei_config_init(void)
+ 		return retVal;
+ 	}
+ 
+-	config_driver_class = class_create(THIS_MODULE, TEEI_CONFIG_DEV);
++	config_driver_class = class_create(TEEI_CONFIG_DEV);
+ 	if (IS_ERR(config_driver_class)) {
+ 		retVal = -ENOMEM;
+ 		IMSG_ERROR("class_create failed %x\n", retVal);
+@@ -1178,10 +1178,9 @@ static int teei_probe(struct platform_device *pdev)
+ 	return 0;
+ }
+ 
+-static int teei_remove(struct platform_device *pdev)
++static void teei_remove(struct platform_device *pdev)
+ {
+ 	remove_sysfs(pdev);
+-	return 0;
+ }
+ 
+ static const struct of_device_id teei_of_ids[] = {
+@@ -1256,7 +1255,7 @@ static int teei_client_init(void)
+ 		goto del_pdev;
+ 	}
+ 
+-	driver_class = class_create(THIS_MODULE, TEEI_CLIENT_DEV);
++	driver_class = class_create(TEEI_CLIENT_DEV);
+ 	if (IS_ERR(driver_class)) {
+ 		ret_code = -ENOMEM;
+ 		IMSG_ERROR("class_create failed %x\n", ret_code);
+@@ -1355,8 +1354,16 @@ static int teei_client_init(void)
+ 		goto teei_switch_destroy;
+ 	}
+ 
+-	param.sched_priority = 51;
+-	sched_setscheduler_nocheck(teei_bdrv_task, SCHED_FIFO, &param);
++	/* TB375FC: sched_setscheduler_nocheck() not exported in 7.2; use the
++	 * exported sched_setattr_nocheck() with an equivalent SCHED_FIFO attr. */
++	{
++		struct sched_attr attr = {
++			.size = sizeof(struct sched_attr),
++			.sched_policy = SCHED_FIFO,
++			.sched_priority = 51,
++		};
++		sched_setattr_nocheck(teei_bdrv_task, &attr);
++	}
+ 	wake_up_process(teei_bdrv_task);
+ 
+ 	init_tlog_comp_fn();
+@@ -1494,7 +1501,7 @@ static void teei_client_exit(void)
+ }
+ 
+ MODULE_LICENSE("GPL v2");
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ MODULE_AUTHOR("TEEI <www.microtrust.com>");
+ MODULE_DESCRIPTION("TEEI Agent");
+ MODULE_VERSION("1.00");
+diff --git a/tz_vfs/vfsFun.c b/tz_vfs/vfsFun.c
+index b8c8fda..6a3f866 100644
+--- a/tz_vfs/vfsFun.c
++++ b/tz_vfs/vfsFun.c
+@@ -102,7 +102,16 @@ static int tz_vfs_open(struct inode *inode, struct file *filp)
+ 
+ 	filp->private_data = vfs_devp;
+ 
+-	sched_setscheduler_nocheck(current, SCHED_FIFO, &param);
++	/* TB375FC: sched_setscheduler_nocheck() not exported in 7.2; use the
++	 * exported sched_setattr_nocheck() with an equivalent SCHED_FIFO attr. */
++	{
++		struct sched_attr attr = {
++			.size = sizeof(struct sched_attr),
++			.sched_policy = SCHED_FIFO,
++			.sched_priority = 52,
++		};
++		sched_setattr_nocheck(current, &attr);
++	}
+ 
+ 	return 0;
+ }
+@@ -284,7 +293,7 @@ int teei_vfs_init(void)
+ 	if (result < 0)
+ 		return result;
+ 
+-	driver_class = class_create(THIS_MODULE, "tz_vfs");
++	driver_class = class_create("tz_vfs");
+ 
+ 	if (IS_ERR(driver_class)) {
+ 		result = -ENOMEM;
+diff --git a/ut_keymaster/ut_keymaster.c b/ut_keymaster/ut_keymaster.c
+index 788078d..28b86dd 100644
+--- a/ut_keymaster/ut_keymaster.c
++++ b/ut_keymaster/ut_keymaster.c
+@@ -152,7 +152,7 @@ int teei_keymaster_init(void)
+ 		return result;
+ 
+ 	driver_class = NULL;
+-	driver_class = class_create(THIS_MODULE, DEV_NAME);
++	driver_class = class_create(DEV_NAME);
+ 	if (IS_ERR(driver_class)) {
+ 		result = -ENOMEM;
+ 		IMSG_ERROR("ut_keymaster class_create failed %d.\n", result);
+-- 
+2.43.0
+
+
+From 94016dee73f0bae57151b2de5cd74a8035a157c6 Mon Sep 17 00:00:00 2001
+From: isee-port <port@localhost>
+Date: Wed, 9 Dec 2026 11:39:46 +0800
+Subject: [PATCH 2/2] tb375fc: shm pool node fallback
+
+The bootloader inserts /reserved-memory/mblock-27-security-tee-ree@33b400000
+without a compatible property. Keep the compatible lookup first and fall
+back to scanning the reserved-memory children by node name. Also drop the
+device_node references that were leaked on the lookup paths.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BDiXhaiUBRiKxFMcTiLaoS
+---
+ tee/soter/soter_ffa_abi.c | 25 ++++++++++++++++++++++---
+ 1 file changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/tee/soter/soter_ffa_abi.c b/tee/soter/soter_ffa_abi.c
+index d420b4e..9c4dc3c 100644
+--- a/tee/soter/soter_ffa_abi.c
++++ b/tee/soter/soter_ffa_abi.c
+@@ -189,6 +189,7 @@ static struct reserved_mem *teei_find_shm_pool_mblock(void)
+ {
+ 	struct device_node *mblock_root = NULL;
+ 	struct device_node *pool_node = NULL;
++	struct device_node *child = NULL;
+ 	struct reserved_mem *rmem = NULL;
+ 
+ 	mblock_root = of_find_node_by_path("/reserved-memory");
+@@ -197,19 +198,37 @@ static struct reserved_mem *teei_find_shm_pool_mblock(void)
+ 		return NULL;
+ 	}
+ 
++	/* of_find_compatible_node() drops the reference on its 'from' node */
++	of_node_get(mblock_root);
+ 	pool_node = of_find_compatible_node(mblock_root, NULL,
+ 					"mediatek,security_tee_ree");
++	if (pool_node == NULL) {
++		/* TB375FC: bootloader inserts this node without a compatible property */
++		for_each_child_of_node(mblock_root, child) {
++			if (strstr(child->name, "security-tee-ree") ||
++			    strstr(child->name, "security_tee_ree") ||
++			    strstr(of_node_full_name(child), "security-tee-ree") ||
++			    strstr(of_node_full_name(child), "security_tee_ree")) {
++				pool_node = of_node_get(child);
++				of_node_put(child);
++				break;
++			}
++		}
++		if (pool_node != NULL)
++			IMSG_INFO("TEEI: TB375FC: using %pOF as shm pool\n", pool_node);
++	}
+ 	if (pool_node == NULL) {
+ 		IMSG_ERROR("TEEI: Failed to get security_tee_ree in DTS\n");
++		of_node_put(mblock_root);
+ 		return NULL;
+ 	}
+ 
+ 	rmem = of_reserved_mem_lookup(pool_node);
+-	if (rmem == NULL) {
++	if (rmem == NULL)
+ 		IMSG_ERROR("TEEI: Failed to find shm pool address\n");
+-		return NULL;
+-	}
+ 
++	of_node_put(pool_node);
++	of_node_put(mblock_root);
+ 	return rmem;
+ }
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,13 @@
+#!/bin/bash
+# Fingerprint auth helper: exit 0 = match, 1 = no match/busy, 3 = stack not ready.
+# Install to /usr/local/bin/tb375fc-fp-auth (chmod 755).
+R=/opt/teeiroot
+SECS=${1:-8}
+LOG=/run/tb375fc-fp-auth.log
+exec 9>/run/tb375fc-fp.lock
+flock -n 9 || exit 1
+pgrep -x teei_daemon >/dev/null || { echo "$(date) teei_daemon not running" >>"$LOG"; exit 3; }
+OUT=$(timeout $((SECS + 10)) env LD_PRELOAD=/system/lib64/libpropshim.so chroot "$R" /vendor/bin/fpbridge auth "$SECS" 2>&1)
+{ echo "$(date +%T) ---"; echo "$OUT"; } >>"$LOG"
+echo "$OUT" | grep -q 'AUTH_MATCH' && exit 0
+exit 1

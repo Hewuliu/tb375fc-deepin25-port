@@ -1,0 +1,11 @@
+--- driver.c.v12	2026-12-09 11:23:30.716787971 +0800
++++ driver.c	2026-12-09 11:28:52.145231117 +0800
+@@ -48,7 +48,7 @@
+ 
+ #include "common.h"
+ 
+-#define FFA_DRIVER_VERSION	FFA_VERSION_1_2
++#define FFA_DRIVER_VERSION	FFA_VERSION_1_0
+ #define FFA_MIN_VERSION		FFA_VERSION_1_0
+ #define FFA_PLATFORM_NAME	"arm-ffa"
+ 

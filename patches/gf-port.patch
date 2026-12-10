@@ -1,0 +1,406 @@
+From 50a821af340b9b2812843bf12388c3e4563e1287 Mon Sep 17 00:00:00 2001
+From: port <port@localhost>
+Date: Wed, 9 Dec 2026 11:46:30 +0800
+Subject: [PATCH] tb375fc: port goodix TEE fingerprint driver to 7.2 as
+ gf_tee.ko
+
+- of_get_named_gpio() replaced by gf_of_get_named_gpio() (exact property
+  name, via gpio_device); devm_gpio_request -> gpio_request
+- class_create(name), platform remove returns void, no driver.owner/bus
+- regulator "vdd" path kept (600000 load, 3000000 uV, as in stock binary)
+- mt_spi_{enable,disable}_master_clk -> runtime PM on SPI controller
+- mtk_disp_notifier screen callback disabled (events not forwarded)
+- wakeup_source embedded -> pointer from wakeup_source_register()
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BDiXhaiUBRiKxFMcTiLaoS
+---
+ Makefile     |   3 +
+ gf_spi_tee.c | 170 ++++++++++++++++++++++++++++-----------------------
+ gf_spi_tee.h |   2 +-
+ 3 files changed, 99 insertions(+), 76 deletions(-)
+ create mode 100644 Makefile
+
+diff --git a/Makefile b/Makefile
+new file mode 100644
+index 0000000..1849558
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1,3 @@
++# TB375FC: out-of-tree port of the Goodix TEE fingerprint driver (gf_tee.ko)
++obj-m := gf_tee.o
++gf_tee-y := gf_spi_tee.o
+diff --git a/gf_spi_tee.c b/gf_spi_tee.c
+index 02e03ef..7ab2176 100644
+--- a/gf_spi_tee.c
++++ b/gf_spi_tee.c
+@@ -18,17 +18,18 @@
+ #include <linux/mutex.h>
+ #include <linux/io.h>
+ #include <linux/gpio.h>
++#include <linux/gpio/driver.h>
++#include <linux/property.h>
+ #include <linux/fb.h>
+ #include <linux/pm_wakeup.h>
+-#include <linux/of_gpio.h>
++#include <linux/pm_runtime.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/pinctrl/consumer.h>
+ 
+ #ifdef CONFIG_HAS_EARLYSUSPEND
+ #include <linux/earlysuspend.h>
+ #else
+ #include <linux/notifier.h>
+-#include "../../../../drivers/gpu/drm/mediatek/mediatek_v2/mtk_disp_notify.h"
+-#include "../../../../drivers/gpu/drm/mediatek/mediatek_v2/mtk_panel_ext.h"
+ #endif
+ 
+ #ifdef CONFIG_OF
+@@ -41,12 +42,6 @@
+ #include <linux/compat.h>
+ #endif
+ 
+-#ifdef CONFIG_MTK_CLKMGR
+-#include "mach/mt_clkmgr.h"
+-#else
+-#include <linux/clk.h>
+-#endif
+-
+ #include <net/sock.h>
+ #include <linux/spi/spi.h>
+ #include <linux/spi/spidev.h>
+@@ -103,7 +98,6 @@ MODULE_DEVICE_TABLE(of, gf_of_match);
+ static int pid = 0;
+ 
+ static u8 g_vendor_id = 0;
+-static int gf_drm_notifier_callback(struct notifier_block *self, unsigned long event, void *data);
+ static ssize_t gf_debug_show(struct device *dev,
+ 			struct device_attribute *attr, char *buf);
+ 
+@@ -127,8 +121,6 @@ static void gf_spi_remove(struct spi_device  *pdev);
+ static struct spi_driver gf_spi_driver = {
+ 	.driver = {
+ 		.name = GF_DEV_NAME,
+-		.bus = &spi_bus_type,
+-		.owner = THIS_MODULE,
+ #ifdef CONFIG_OF
+ 		.of_match_table = gf_of_match,
+ #endif
+@@ -152,8 +144,6 @@ static void gf_spi_remove(struct spi_device *spi)
+ 	//return 0;
+ }
+ 
+-extern void mt_spi_enable_master_clk(struct spi_device *spidev);
+-extern void mt_spi_disable_master_clk(struct spi_device *spidev);
+ /* -------------------------------------------------------------------- */
+ /* timer function								*/
+ /* -------------------------------------------------------------------- */
+@@ -176,20 +166,56 @@ long int kernel_time(unsigned int step)
+ 	return -1;
+ }
+ //shasha
++/* TB375FC: 7.2 has no of_get_named_gpio(). Resolve the gpio named by the exact
++ * DT property <propname> (phandle + #gpio-cells) and return its legacy gpio
++ * number, or a negative errno. */
++static int gf_of_get_named_gpio(struct device_node *np, const char *propname)
++{
++	struct of_phandle_args args;
++	struct gpio_device *gdev = NULL;
++	struct gpio_desc *desc = NULL;
++	int gpio;
++	int ret;
++
++	if (np == NULL)
++		return -ENODEV;
++
++	ret = of_parse_phandle_with_args(np, propname, "#gpio-cells", 0, &args);
++	if (ret)
++		return ret;
++
++	gdev = gpio_device_find_by_fwnode(of_fwnode_handle(args.np));
++	if (gdev == NULL) {
++		gpio = -EPROBE_DEFER;
++	} else {
++		desc = gpio_device_get_desc(gdev, args.args[0]);
++		if (IS_ERR(desc))
++			gpio = PTR_ERR(desc);
++		else
++			gpio = desc_to_gpio(desc);
++		gpio_device_put(gdev);
++	}
++	of_node_put(args.np);
++	return gpio;
++}
++
+ int gf_parse_dts(struct gf_device *gf_dev)
+ {
+ 	int rc = 0;
+-	struct device *dev = gf_dev->device;
+ 	struct device_node *np = NULL;
+ 	np = of_find_compatible_node(NULL, NULL, GOODIX_FINGERPRINT);
++	if (np == NULL) {
++		pr_err("no goodix fingerprint node in dts\n");
++		return -ENODEV;
++	}
+ 	gf_debug(DEBUG_LOG, "%s, from gpio\n", __func__);
+ 
+-	gf_dev->reset_gpio = of_get_named_gpio(np, "goodix_rst", 0);
++	gf_dev->reset_gpio = gf_of_get_named_gpio(np, "goodix_rst");
+ 	if (gf_dev->reset_gpio < 0) {
+ 		pr_err("falied to get reset gpio!\n");
+ 		return gf_dev->reset_gpio;
+ 	}
+-	rc = devm_gpio_request(dev, gf_dev->reset_gpio, "goodix_reset");
++	rc = gpio_request(gf_dev->reset_gpio, "goodix_reset");  /* TB375FC: devm_gpio_request() not in 7.2 */
+ 	if (rc) {
+ 		pr_err("failed to request reset gpio, rc = %d\n", rc);
+ 		goto err_reset;
+@@ -462,7 +488,7 @@ static void gf_irq_gpio_cfg(struct gf_device *gf_dev)
+ 	struct device_node *np = NULL;
+ 	np = of_find_compatible_node(NULL, NULL, GOODIX_FINGERPRINT);
+ 
+-	gf_dev->irq_gpio = of_get_named_gpio(np, "gf,gpio_irq", 0);
++	gf_dev->irq_gpio = gf_of_get_named_gpio(np, "gf,gpio_irq");
+ 	if (gpio_is_valid(gf_dev->irq_gpio)){
+ 		ret = gpio_request(gf_dev->irq_gpio, "goodix_fp_irq");
+ 		if (ret < 0) {
+@@ -661,7 +687,8 @@ static void gf_late_resume(struct early_suspend *handler)
+ 	gf_netlink_send(gf_dev, GF_NETLINK_SCREEN_ON);
+ }
+ #else
+-#if 1
++/* TB375FC: no mtk_disp_notifier; screen events not forwarded */
++#if 0
+ static int gf_drm_notifier_callback(struct notifier_block *self, unsigned long event, void *data)
+ {
+ 	struct gf_device *gf_dev = NULL;
+@@ -692,7 +719,8 @@ static int gf_drm_notifier_callback(struct notifier_block *self, unsigned long e
+ 	return retval;
+ }
+ 
+-#else
++#endif
++#if 0
+ static int gf_fb_notifier_callback(struct notifier_block *self,
+ 			unsigned long event, void *data)
+ {
+@@ -755,7 +783,7 @@ static irqreturn_t gf_irq(int irq, void *handle)
+ 	struct gf_device *gf_dev = (struct gf_device *)handle;
+ 	FUNC_ENTRY();
+ 	gf_debug(ERR_LOG, "%s gf irq...!\n", __func__);
+-    __pm_wakeup_event(&gf_dev->fp_wakesrc, WAKELOCK_HOLD_TIME);
++    __pm_wakeup_event(gf_dev->fp_wakesrc, WAKELOCK_HOLD_TIME);
+ 	gf_netlink_send(gf_dev, GF_NETLINK_IRQ);
+ 	gf_dev->sig_count++;
+ 
+@@ -763,37 +791,40 @@ static irqreturn_t gf_irq(int irq, void *handle)
+ 	return IRQ_HANDLED;
+ }
+ 
+- static void gf_spi_clk_enable(struct gf_device *gf_dev)
+- {
+-	#if !defined(CONFIG_MTK_CLKMGR)
+-	//struct spi_device *spi = gf_dev->spi;
+-	mt_spi_enable_master_clk(goodix_dev.spi);
+-	/*struct mtk_spi *gf_ms = spi_master_get_devdata(spi->master);
+-	clk_prepare_enable(gf_ms->spi_clk);
+-	pr_info("clk_prepare_enable gf_spi_clk_enable.\n");*/
+-
+-	#else
+-	enable_clock(MT_CG_PERI_SPI0, "spi");
+-	pr_debug("enable_clock gf_spi_clk_enable.\n");
+-	#endif
+-	return;
+- }
+-
+- static void gf_spi_clk_disable(struct gf_device *gf_dev)
+- {
+-	#if !defined(CONFIG_MTK_CLKMGR)
+-	//struct spi_device *spi = gf_dev->spi;
+-	mt_spi_disable_master_clk(goodix_dev.spi);
+-	/*struct mtk_spi *gf_ms = spi_master_get_devdata(spi->master);
+-
+-	clk_disable_unprepare(gf_ms->spi_clk);
+-	printk("%s, clk_disable_unprepare\n", __func__);*/
+-	#else
+-	disable_clock(MT_CG_PERI_SPI0, "spi");
+-	/*printk("%s, disable_clock\n", __func__);*/
+-	#endif
+-	return;
+- }
++ /* TB375FC: mt_spi_{enable,disable}_master_clk() replaced by runtime PM on the
++ * SPI controller device (parent of spi->controller->dev, else the dev itself). */
++static struct device *gf_spi_ctrl_dev(void)
++{
++	struct spi_device *spi = goodix_dev.spi;
++
++	if (spi == NULL || spi->controller == NULL)
++		return NULL;
++	if (spi->controller->dev.parent)
++		return spi->controller->dev.parent;
++	return &spi->controller->dev;
++}
++
++static void gf_spi_clk_enable(struct gf_device *gf_dev)
++{
++	struct device *dev = gf_spi_ctrl_dev();
++
++	if (dev == NULL) {
++		gf_debug(ERR_LOG, "%s: no spi controller\n", __func__);
++		return;
++	}
++	pm_runtime_get_sync(dev);
++}
++
++static void gf_spi_clk_disable(struct gf_device *gf_dev)
++{
++	struct device *dev = gf_spi_ctrl_dev();
++
++	if (dev == NULL) {
++		gf_debug(ERR_LOG, "%s: no spi controller\n", __func__);
++		return;
++	}
++	pm_runtime_put(dev);
++}
+ 
+ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ {
+@@ -864,14 +895,7 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ 		gf_dev->early_suspend.resume = gf_late_resume,
+ 		register_early_suspend(&gf_dev->early_suspend);
+ #else
+-		/* register screen on/off callback */
+-#if 1
+-		gf_dev->notifier.notifier_call = gf_drm_notifier_callback;
+-		mtk_disp_notifier_register("gf_drm_notify", &gf_dev->notifier);
+-#else
+-		gf_dev->notifier.notifier_call = gf_fb_notifier_callback;
+-		fb_register_client(&gf_dev->notifier);
+-#endif
++		/* TB375FC: no mtk_disp_notifier; screen events not forwarded */
+ #endif
+ 
+ 		gf_dev->sig_count = 0;
+@@ -909,8 +933,6 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ #ifdef CONFIG_HAS_EARLYSUSPEND
+ 		if (gf_dev->early_suspend.suspend)
+ 			unregister_early_suspend(&gf_dev->early_suspend);
+-#else
+-		fb_unregister_client(&gf_dev->notifier);
+ #endif
+         //spi_unregister_driver(&gf_spi_driver);
+ 		gf_dev->system_status = 0;
+@@ -934,7 +956,7 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ 
+ 	case GF_IOC_ENABLE_SPI_CLK:
+ 		gf_debug(INFO_LOG, "%s: GF_IOC_ENABLE_SPI_CLK ======\n", __func__);
+-        __pm_wakeup_event(&gf_dev->fp_wakesrc, 500);
++        __pm_wakeup_event(gf_dev->fp_wakesrc, 500);
+ 		gf_spi_clk_enable(gf_dev);
+ 		break;
+ 
+@@ -1164,9 +1186,6 @@ static ssize_t gf_debug_store(struct device *dev,
+ 	struct gf_device *gf_dev =  dev_get_drvdata(dev);
+ 	int retval = 0;
+ 	u8 flag = 0;
+-	struct mt_spi_t *ms = NULL;
+-
+-	ms = spi_master_get_devdata(gf_dev->spi->master);
+ 
+ 	if (!strncmp(buf, "-8", 2)) {
+ 		gf_debug(INFO_LOG, "%s: parameter is -8, enable spi clock test===============\n", __func__);
+@@ -1334,6 +1353,10 @@ static int gf_platform_probe(struct platform_device *pldev)
+ 	gf_dev->probe_finish     = 0;
+ 	gf_dev->system_status    = 0;
+ 	gf_dev->need_update      = 0;
++	/* TB375FC: avdd GPIO is not used (power comes from the "vdd" regulator); -1 = not owned */
++	gf_dev->avdd_gpio = -1;
++	gf_dev->irq_gpio = -1;
++	gf_dev->reset_gpio = -1;
+ 
+ 	/*setup gf configurations.*/
+ 	gf_debug(INFO_LOG, "%s, Setting gf device configuration 0428 ==========\n", __func__);
+@@ -1352,7 +1375,7 @@ static int gf_platform_probe(struct platform_device *pldev)
+      
+ 
+ 	/* create class */
+-	gf_dev->class = class_create(THIS_MODULE, GF_CLASS_NAME);
++	gf_dev->class = class_create(GF_CLASS_NAME);
+ 	if (IS_ERR(gf_dev->class)) {
+ 		gf_debug(ERR_LOG, "%s, Failed to create class.\n", __func__);
+ 		status = -ENODEV;
+@@ -1446,7 +1469,7 @@ static int gf_platform_probe(struct platform_device *pldev)
+ 		mutex_unlock(&gf_dev->release_lock);
+ 		goto err_input;
+ 	}
+-	wakeup_source_add(&gf_dev->fp_wakesrc);
++	gf_dev->fp_wakesrc = wakeup_source_register(dev, "goodix_fp");
+ 
+ 	gf_dev->probe_finish = 1;
+ 	gf_dev->is_sleep_mode = 0;
+@@ -1489,13 +1512,13 @@ err:
+ 	return status;
+ }
+ 
+-static int gf_platform_remove(struct platform_device *pldev)
++static void gf_platform_remove(struct platform_device *pldev)
+ {
+ 	struct device *dev = &pldev->dev;
+ 	struct gf_device *gf_dev = dev_get_drvdata(dev);
+ 
+ 	FUNC_ENTRY();
+-	wakeup_source_remove(&gf_dev->fp_wakesrc);
++	wakeup_source_unregister(gf_dev->fp_wakesrc);
+ 	/* make sure ops on existing fds can abort cleanly */
+ 	if (gf_dev->irq) {
+ 		free_irq(gf_dev->irq, gf_dev);
+@@ -1506,8 +1529,6 @@ static int gf_platform_remove(struct platform_device *pldev)
+ #ifdef CONFIG_HAS_EARLYSUSPEND
+ 	if (gf_dev->early_suspend.suspend)
+ 		unregister_early_suspend(&gf_dev->early_suspend);
+-#else
+-	fb_unregister_client(&gf_dev->notifier);
+ #endif
+ 
+ 	mutex_lock(&gf_dev->release_lock);
+@@ -1515,7 +1536,7 @@ static int gf_platform_remove(struct platform_device *pldev)
+ 		kfree(gf_dev);
+ 		mutex_unlock(&gf_dev->release_lock);
+ 		FUNC_EXIT();
+-		return 0;
++		return;
+ 	}
+ 	input_unregister_device(gf_dev->input);
+ 	gf_dev->input = NULL;
+@@ -1540,14 +1561,13 @@ static int gf_platform_remove(struct platform_device *pldev)
+ 
+ 	kfree(gf_dev);
+ 	FUNC_EXIT();
+-	return 0;
++	return;
+ }
+ 
+ /*-------------------------------------------------------------------------*/
+ static struct platform_driver goodix_fp_driver = {
+ 	.driver = {
+ 		   .name = "goodix_fp",
+-		   .owner = THIS_MODULE,
+ #ifdef CONFIG_OF
+ 		.of_match_table = gf_of_match,
+ #endif
+diff --git a/gf_spi_tee.h b/gf_spi_tee.h
+index 8cb6263..e4a29b0 100644
+--- a/gf_spi_tee.h
++++ b/gf_spi_tee.h
+@@ -216,7 +216,7 @@ struct gf_device {
+ 	struct pinctrl_state *pins_reset_high, *pins_reset_low,*pins_vcc_high,*pins_vcc_low;
+ 	struct pinctrl_state *pinstate_spi_func;
+ #endif
+-	struct wakeup_source fp_wakesrc;
++	struct wakeup_source *fp_wakesrc;
+ 	struct regulator *vdd;
+ };
+ 
+-- 
+2.43.0
+

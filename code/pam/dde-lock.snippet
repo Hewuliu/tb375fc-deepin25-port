@@ -1,0 +1,3 @@
+# 锁屏：密码框为空按回车时先尝试指纹，失败/超时再回落密码
+# /etc/pam.d/dde-lock 顶部（auth include common-auth 之前）加一行：
+auth [success=done default=ignore] pam_tb375fc_fp.so timeout=10

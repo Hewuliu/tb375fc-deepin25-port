@@ -1,0 +1,12 @@
+﻿# build outputs
+*.o
+*.ko
+*.mod
+*.mod.c
+.*.cmd
+*.symvers
+*.order
+*.so
+*.img
+# local
+.DS_Store

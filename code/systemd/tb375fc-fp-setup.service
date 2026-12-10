@@ -1,0 +1,13 @@
+[Unit]
+Description=TB375FC fingerprint TEE setup
+DefaultDependencies=no
+After=systemd-modules-load.service local-fs.target
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/tb375fc-fp-setup
+
+[Install]
+WantedBy=multi-user.target
