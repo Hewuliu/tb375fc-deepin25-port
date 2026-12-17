@@ -66,3 +66,4 @@
 - `fastboot set_active a` 回安卓。
 - `fastboot flash boot_b <旧 boot.img>`。
 - 单分区回滚见备份目录。
+- 整机还原回原厂并回锁见 [restore-to-stock.md](restore-to-stock.md)。**第 1 步的完整备份就是为这一步准备的**：没有它，preloader 版本不配套会导致 OTA 失败。

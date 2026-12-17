@@ -186,3 +186,4 @@ RPMB：`/dev/bsg/0:0:0:49476`（UFS RPMB），`mknod c 242 1` + `chmod 666`（te
 - boot_b 回滚：`fastboot flash boot_b <旧镜像>`，或平板上的 `/root/boot_b-before-*.img`。
 - 单分区回滚：备份在电脑 `backup/partitions/`。
 - **永远不写**：preloader、efuse；GPT 除非有方案；nvdata/nvram/persist/proinfo（MAC/校准）。
+- 整机还原回原厂并回锁：见 [restore-to-stock.md](restore-to-stock.md)（要点：用原装备份 + SP Flash Tool，userdata 保持 `NEEDRESIZE`，回锁确认画面 5 秒超时）。

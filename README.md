@@ -29,6 +29,8 @@ images/        实机截图
 
 完整故事见 [docs/project-story.md](docs/project-story.md)。
 
+> **后记（2026-12）**：作者的平板已经用动手前的原装备份还原为 ZUXOS 1.5（Android 16）并重新锁定，系统更新正常。过程、踩的坑和心得见 [docs/restore-to-stock.md](docs/restore-to-stock.md)。
+
 ## 闭源二进制怎么办
 
 本仓库**不包含**、也不应包含以下文件（版权属于联想/汇顶/MicroTrust）：
